@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PSP Портал</title>
+<script>
+/* Если хостинг не отдаёт нужные заголовки (например, GitHub Pages) — включаем их через service worker.
+   При самом первом заходе страница один раз перезагрузится. */
+(function(){
+  if (window.crossOriginIsolated || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('coi-sw.js').then(function(){
+    return navigator.serviceWorker.ready;
+  }).then(function(){
+    if (!window.crossOriginIsolated && !sessionStorage.getItem('coi-reloaded')) {
+      sessionStorage.setItem('coi-reloaded', '1');
+      location.reload();
+    }
+  }).catch(function(){});
+})();
+</script>
+<style>
+  :root{
+    --bg:#060a1c; --panel:#0d1430; --line:#1f2c5c;
+    --cyan:#3df2ff; --pink:#ff3cac; --text:#e8f0ff; --muted:#8c9ac7;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);
+    font-family:"Segoe UI","Frutiger","Helvetica Neue",Arial,sans-serif}
+  #wave{position:fixed;inset:0;width:100%;height:100%;z-index:0}
+  .wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 24px 64px}
+
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:44px}
+  h1{margin:0;font-size:clamp(28px,5vw,48px);font-weight:300;letter-spacing:.02em;
+     text-shadow:0 0 24px rgba(61,242,255,.55)}
+  h1 b{font-weight:700;color:var(--cyan)}
+  .sub{margin:6px 0 0;color:var(--muted);font-size:15px}
+  #clock{font-size:20px;font-weight:300;font-variant-numeric:tabular-nums;
+         text-shadow:0 0 12px rgba(61,242,255,.6);white-space:nowrap}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:26px}
+  .card{display:flex;flex-direction:column;background:linear-gradient(180deg,rgba(18,28,70,.85),rgba(9,14,38,.9));
+        border:1px solid var(--line);border-radius:14px;overflow:hidden;color:inherit;font-family:inherit;text-align:left;
+        transition:transform .2s,border-color .2s,box-shadow .2s}
+  .card:hover,.card:focus-within{transform:translateY(-4px);border-color:var(--cyan);
+        box-shadow:0 0 0 1px var(--cyan),0 10px 40px rgba(61,242,255,.22)}
+  .cover{aspect-ratio:16/10;width:100%;object-fit:cover;display:block;background:#0a1030}
+  .info{padding:16px 18px 18px;display:flex;flex-direction:column;gap:10px;flex:1}
+  .info h2{margin:0;font-size:20px;font-weight:600;word-break:break-word}
+  .info p{margin:0;color:var(--muted);font-size:14.5px;line-height:1.5;flex:1}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .play{cursor:pointer;border:1px solid var(--cyan);color:var(--cyan);background:transparent;
+        padding:9px 22px;border-radius:999px;font-size:15px;font-weight:600;font-family:inherit;
+        transition:background .15s,color .15s,box-shadow .15s}
+  .play:hover{background:var(--cyan);color:#021018;box-shadow:0 0 22px rgba(61,242,255,.6)}
+  .ghost{cursor:pointer;border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;padding:8px 6px}
+  .ghost:hover{color:var(--pink)}
+  .size{color:var(--muted);font-size:13px;margin-left:auto}
+  :focus-visible{outline:2px solid var(--pink);outline-offset:3px}
+
+  .add{cursor:pointer;border:2px dashed var(--line);background:rgba(13,20,48,.5);
+       align-items:center;justify-content:center;text-align:center;min-height:260px;padding:20px;gap:8px}
+  .add:hover{border-color:var(--cyan)}
+  .add .plus{font-size:64px;line-height:1;color:var(--cyan);text-shadow:0 0 20px rgba(61,242,255,.7)}
+  .add h2{margin:0;font-size:20px}
+  .add p{margin:0;color:var(--muted);font-size:14px;max-width:230px;line-height:1.45}
+
+  footer{margin-top:48px;color:var(--muted);font-size:13px;line-height:1.6}
+  body.drag .add{border-color:var(--pink);box-shadow:0 0 30px rgba(255,60,172,.4)}
+
+  /* Окно прогресса */
+  #prog{position:fixed;inset:0;z-index:200;background:rgba(2,4,14,.82);display:none;align-items:center;justify-content:center;padding:20px}
+  #prog.open{display:flex}
+  .pbox{width:min(460px,100%);background:var(--panel);border:1px solid var(--cyan);border-radius:16px;padding:24px;
+        box-shadow:0 0 60px rgba(61,242,255,.25)}
+  .pbox h3{margin:0 0 4px;font-size:18px;font-weight:600;word-break:break-word}
+  .pbox .lbl{color:var(--muted);font-size:14px;margin-bottom:16px}
+  .track{height:14px;border-radius:999px;background:#0a1030;border:1px solid var(--line);overflow:hidden}
+  #pfill{height:100%;width:0;background:linear-gradient(90deg,var(--cyan),var(--pink));transition:width .15s}
+  #pinfo{margin-top:12px;font-size:14px;font-variant-numeric:tabular-nums;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  #pcancel{margin-top:16px}
+
+  /* Плеер */
+  #player{position:fixed;inset:0;z-index:100;background:#000;display:none;flex-direction:column}
+  #player.open{display:flex}
+  .bar{display:flex;align-items:center;gap:16px;padding:8px 14px;background:#070c24;border-bottom:1px solid var(--line)}
+  .bar button{cursor:pointer;border:1px solid var(--pink);color:var(--pink);background:transparent;
+              padding:7px 16px;border-radius:999px;font-weight:600;font-size:14px;font-family:inherit}
+  .bar button:hover{background:var(--pink);color:#18020f}
+  #now{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #frameBox{flex:1;min-height:0}
+  #frameBox iframe{width:100%;height:100%;border:0;display:block;background:#000}
+
+  @media (prefers-reduced-motion:reduce){.card{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="wave" aria-hidden="true"></canvas>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>PSP <b>Портал</b></h1>
+      <p class="sub">Добавь игру один раз — дальше она всегда будет здесь.</p>
+    </div>
+    <div id="clock"></div>
+  </header>
+
+  <main id="catalog" class="grid"></main>
+
+  <footer>
+    <div id="storage"></div>
+    Эмулятор: EmulatorJS · ядро PPSSPP. Используй только свои собственные дампы игр.
+  </footer>
+</div>
+
+<input type="file" id="file" accept=".iso,.cso,.pbp" multiple hidden>
+
+<div id="prog" role="dialog" aria-modal="true" aria-live="polite">
+  <div class="pbox">
+    <h3 id="ptitle"></h3>
+    <div class="lbl" id="plabel"></div>
+    <div class="track"><div id="pfill"></div></div>
+    <div id="pinfo"><span id="ppct"></span><span id="pbytes"></span><span id="peta"></span></div>
+    <button id="pcancel" class="ghost" type="button">Отменить</button>
+  </div>
+</div>
+
+<div id="player" role="dialog" aria-modal="true" aria-label="Эмулятор">
+  <div class="bar">
+    <button id="back" type="button">Вернуться в меню</button>
+    <span id="now"></span>
+  </div>
+  <div id="frameBox"></div>
+</div>
+
+<script>
+/* ============ НАСТРОЙКИ ============
+   Игры, добавленные кнопкой «Добавить игру», хранятся в браузере и ничего вписывать не нужно.
+   Массив ниже — необязательный список игр по готовым ссылкам (если они у тебя есть). */
+const GAMES = [
+  // { title: 'Название', description: '', cover: '', romUrl: 'https://.../game.cso' }
+];
+
+// Путь к файлам EmulatorJS (loader.js, ядра, wasm)
+const EJS_DATA_PATH = 'https://cdn.emulatorjs.org/stable/data/';
+/* ==================================== */
+
+const $ = id => document.getElementById(id);
+const fmtBytes = n => n >= 1e9 ? (n/1e9).toFixed(2) + ' ГБ' : Math.max(1, Math.round(n/1e6)) + ' МБ';
+const fmtTime = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s/60); return m ? `${m} мин ${s%60} с` : `${s} с`; };
+
+/* ---------- Хранилище в браузере (IndexedDB), файл режется на куски по 16 МБ ---------- */
+let dbPromise;
+function db(){
+  if (!dbPromise) dbPromise = new Promise((res, rej) => {
+    const r = indexedDB.open('psp-portal', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('games', {keyPath:'id'}); r.result.createObjectStore('chunks'); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbPromise;
+}
+function tx(store, mode, fn){
+  return db().then(d => new Promise((res, rej) => {
+    const t = d.transaction(store, mode);
+    const req = fn(t.objectStore(store));
+    t.oncomplete = () => res(req ? req.result : undefined);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('abort'));
+  }));
+}
+const putChunk = (key, blob) => tx('chunks', 'readwrite', s => s.put(blob, key));
+const getChunk = key => tx('chunks', 'readonly', s => s.get(key));
+const putMeta  = meta => tx('games', 'readwrite', s => s.put(meta));
+const listMeta = () => tx('games', 'readonly', s => s.getAll());
+async function removeGame(meta){
+  await tx('chunks', 'readwrite', s => { for (let i = 0; i < meta.chunks; i++) s.delete(`${meta.id}:${i}`); });
+  await tx('games', 'readwrite', s => s.delete(meta.id));
+}
+
+/* ---------- Окно прогресса ---------- */
+let cancelled = false;
+const prog = {
+  show(title, label, cancellable){
+    $('ptitle').textContent = title; $('plabel').textContent = label;
+    $('pcancel').style.display = cancellable ? '' : 'none';
+    this.set(0, 1, performance.now()); $('prog').classList.add('open');
+  },
+  set(done, total, start){
+    const pct = total ? Math.min(100, done / total * 100) : 0;
+    $('pfill').style.width = pct + '%';
+    $('ppct').textContent = pct.toFixed(0) + '%';
+    $('pbytes').textContent = `${fmtBytes(done)} из ${fmtBytes(total)}`;
+    const sec = (performance.now() - start) / 1000;
+    $('peta').textContent = (done > 0 && sec > 0.5) ? 'осталось ~' + fmtTime((total - done) / (done / sec)) : '';
+  },
+  hide(){ $('prog').classList.remove('open'); }
+};
+$('pcancel').addEventListener('click', () => { cancelled = true; });
+
+/* ---------- Добавление игры ---------- */
+const CHUNK = 16 * 1024 * 1024;
+let busy = false;
+
+async function addGameFile(file){
+  const ext = (file.name.match(/\.([^.]+)$/) || [])[1]?.toLowerCase();
+  if (!['iso', 'cso', 'pbp'].includes(ext)){ alert('Нужен файл .iso, .cso или .pbp'); return; }
+  const id = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2));
+  const total = Math.ceil(file.size / CHUNK) || 1;
+  const title = file.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+  cancelled = false;
+  prog.show(title, 'Сохраняю игру в браузере…', true);
+  const start = performance.now();
+  let written = 0;
+  try {
+    for (let i = 0; i < total; i++){
+      if (cancelled) throw new Error('cancelled');
+      const buf = await file.slice(i * CHUNK, (i + 1) * CHUNK).arrayBuffer();   // реально читаем файл
+      await putChunk(`${id}:${i}`, new Blob([buf]));
+      written += buf.byteLength;
+      prog.set(written, file.size, start);
+    }
+    await putMeta({id, title, ext, fileName: file.name, size: file.size, chunks: total, added: Date.now()});
+  } catch (e) {
+    await removeGame({id, chunks: total}).catch(() => {});
+    prog.hide();
+    if (e.message !== 'cancelled') alert('Не удалось сохранить игру. Возможно, не хватило места на устройстве.\n' + (e.message || e));
+    return;
+  }
+  prog.hide();
+}
+
+async function addFiles(files){
+  if (busy) return;
+  busy = true;
+  try { for (const f of files) await addGameFile(f); }
+  finally { busy = false; refresh(); }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+}
+$('file').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addFiles(f); });
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drag'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drag'); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drag'); if (e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+
+/* ---------- Каталог ---------- */
+function placeholderCover(title, i){
+  const hues = [[190,320],[260,180],[330,200]][i % 3];
+  const initials = (title.split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0,3) || '?').toUpperCase();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="hsl(${hues[0]} 90% 45%)"/><stop offset="1" stop-color="hsl(${hues[1]} 85% 22%)"/>
+    </linearGradient></defs>
+    <rect width="640" height="400" fill="url(#g)"/>
+    <path d="M0 290 C 160 230, 300 350, 640 250 L640 400 L0 400Z" fill="rgba(255,255,255,.08)"/>
+    <path d="M0 330 C 200 280, 380 380, 640 300 L640 400 L0 400Z" fill="rgba(255,255,255,.07)"/>
+    <text x="50%" y="52%" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI,Arial,sans-serif"
+          font-size="120" font-weight="700" fill="rgba(255,255,255,.9)">${initials.replace(/[<&]/g,'')}</text>
+  </svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+function makeCard(g, i, onPlay, onDelete){
+  const card = document.createElement('article'); card.className = 'card';
+  const img = document.createElement('img');
+  img.className = 'cover'; img.alt = 'Обложка: ' + g.title;
+  img.src = g.cover || placeholderCover(g.title, i);
+  img.onerror = () => { img.onerror = null; img.src = placeholderCover(g.title, i); };
+  const info = document.createElement('div'); info.className = 'info';
+  const h = document.createElement('h2'); h.textContent = g.title;
+  const p = document.createElement('p'); p.textContent = g.description || '';
+  const row = document.createElement('div'); row.className = 'row';
+  const b = document.createElement('button'); b.className = 'play'; b.type = 'button'; b.textContent = 'Играть';
+  b.addEventListener('click', onPlay);
+  row.append(b);
+  if (onDelete){
+    const d = document.createElement('button'); d.className = 'ghost'; d.type = 'button'; d.textContent = 'Удалить';
+    d.addEventListener('click', onDelete); row.append(d);
+  }
+  if (g.size){ const s = document.createElement('span'); s.className = 'size'; s.textContent = fmtBytes(g.size); row.append(s); }
+  info.append(h);
+  if (g.description) info.append(p); else p.style.flex = '1';
+  info.append(row);
+  card.append(img, info);
+  return card;
+}
+
+async function loadRemote(){
+  try {
+    const r = await fetch('games.json', {cache: 'no-store'});
+    if (r.ok){ const l = await r.json(); if (Array.isArray(l) && l.length) return l; }
+  } catch(e) {}
+  return GAMES;
+}
+
+async function refresh(){
+  const catalog = $('catalog');
+  catalog.replaceChildren();
+
+  const add = document.createElement('button');
+  add.type = 'button'; add.className = 'card add';
+  add.innerHTML = '<div class="plus">+</div><h2>Добавить игру</h2><p>Выбери файл .iso или .cso — он сохранится в этом браузере. Можно перетащить файл на страницу.</p>';
+  add.addEventListener('click', () => $('file').click());
+  catalog.append(add);
+
+  let n = 0;
+  (await loadRemote()).forEach(g => catalog.append(makeCard(g, n++, () => openGame(g))));
+  let stored = [];
+  try { stored = (await listMeta()).sort((a, b) => a.added - b.added); } catch(e) {}
+  stored.forEach(m => catalog.append(makeCard(m, n++, () => playStored(m), async () => {
+    if (confirm(`Удалить «${m.title}» из браузера?`)){ await removeGame(m); refresh(); }
+  })));
+  showStorage();
+}
+
+async function showStorage(){
+  const el = $('storage');
+  if (!(navigator.storage && navigator.storage.estimate)) return;
+  try {
+    const {usage, quota} = await navigator.storage.estimate();
+    el.textContent = `Занято в браузере: ${fmtBytes(usage || 0)} (доступно примерно ${fmtBytes(quota || 0)})`;
+  } catch(e) {}
+}
+
+/* Часы */
+const clock = $('clock');
+(function tick(){
+  const d = new Date();
+  clock.textContent = d.toLocaleDateString('ru-RU', {day:'numeric', month:'long'}) + '  ' +
+                      d.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+  setTimeout(tick, 15000);
+})();
+
+/* ---------- Плеер ---------- */
+const player = $('player'), frameBox = $('frameBox'), now = $('now');
+let lastFocus = null, currentBlobUrl = null;
+
+function jsStr(v){ return JSON.stringify(v).replace(/</g, '\\u003c'); }
+
+async function playStored(meta){
+  cancelled = false;
+  prog.show(meta.title, 'Читаю игру из памяти браузера…', false);
+  const start = performance.now();
+  try {
+    const parts = []; let done = 0;
+    for (let i = 0; i < meta.chunks; i++){
+      const b = await getChunk(`${meta.id}:${i}`);
+      if (!b) throw new Error('Файл игры повреждён — удали её и добавь заново.');
+      parts.push(b); done += b.size;
+      prog.set(done, meta.size, start);
+    }
+    const url = URL.createObjectURL(new Blob(parts, {type: 'application/octet-stream'}));
+    prog.hide();
+    openGame({title: meta.title, romUrl: url, fileName: meta.fileName, blobUrl: url});
+  } catch (e) {
+    prog.hide();
+    alert(e.message || e);
+  }
+}
+
+/* Эмулятор живёт в iframe: удаление iframe полностью останавливает эмулятор, звук и потоки. */
+function openGame(selectedGame){
+  lastFocus = document.activeElement;
+  currentBlobUrl = selectedGame.blobUrl || null;
+  const romAbs = new URL(selectedGame.romUrl, location.href).href;
+  const doc = `<!doctype html><html><head><meta charset="utf-8">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#game{width:100%;height:100%}</style>
+</head><body><div id="game"></div>
+<script>
+  EJS_player = '#game';
+  EJS_core = 'ppsspp';
+  EJS_gameUrl = ${jsStr(romAbs)};
+  EJS_gameName = ${jsStr(selectedGame.fileName || selectedGame.title)};
+  EJS_pathtodata = ${jsStr(EJS_DATA_PATH)};
+  EJS_threads = true;
+  EJS_startOnLoaded = true;
+  EJS_color = '#3df2ff';
+<\/script>
+<script src="${EJS_DATA_PATH}loader.js" crossorigin="anonymous"><\/script>
+</body></html>`;
+
+  const f = document.createElement('iframe');
+  f.setAttribute('allow', 'autoplay; fullscreen; gamepad; cross-origin-isolated');
+  f.setAttribute('allowfullscreen', '');
+  f.srcdoc = doc;
+  frameBox.replaceChildren(f);
+  now.textContent = selectedGame.title;
+  player.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  $('back').focus();
+}
+
+function closeGame(){
+  frameBox.replaceChildren();
+  player.classList.remove('open');
+  document.body.style.overflow = '';
+  if (currentBlobUrl){ URL.revokeObjectURL(currentBlobUrl); currentBlobUrl = null; }
+  if (lastFocus) lastFocus.focus();
+}
+$('back').addEventListener('click', closeGame);
+
+/* ---------- Фон ---------- */
+(function(){
+  const c = $('wave'), x = c.getContext('2d');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let w, h, t = 0;
+  function size(){ w = c.width = innerWidth; h = c.height = innerHeight; }
+  addEventListener('resize', size); size();
+  const layers = [
+    {a:.10, f:.0022, s:.35, y:.62, col:'61,242,255', o:.20},
+    {a:.14, f:.0016, s:.25, y:.70, col:'255,60,172', o:.14},
+    {a:.08, f:.0030, s:.50, y:.78, col:'61,242,255', o:.10}
+  ];
+  function draw(){
+    const g = x.createLinearGradient(0,0,0,h);
+    g.addColorStop(0,'#0a1240'); g.addColorStop(1,'#04060f');
+    x.fillStyle = g; x.fillRect(0,0,w,h);
+    layers.forEach(L => {
+      x.beginPath(); x.moveTo(0,h);
+      for (let i = 0; i <= w; i += 8){
+        const y = h*L.y + Math.sin(i*L.f + t*L.s)*h*L.a + Math.sin(i*L.f*2.3 - t*L.s*.7)*h*L.a*.35;
+        x.lineTo(i, y);
+      }
+      x.lineTo(w,h); x.closePath();
+      x.fillStyle = `rgba(${L.col},${L.o})`; x.fill();
+    });
+    if (!reduce){ t += .016; requestAnimationFrame(draw); }
+  }
+  draw();
+})();
+
+refresh();
+</script>
+</body>
+</html>
